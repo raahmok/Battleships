@@ -43,6 +43,14 @@ using System.Runtime.InteropServices;
 ///
 ///
 ///
+///
+/// ####################
+/// tohle zadani me hrozne bavilo cekal jsem ze to budeme muset delat od zakladu ale tohle je mnohem zajimavejsi doufamze dostanu cokoladu moc jsem se snazil
+/// teda az na argumenty ve funkcich (y, x) to je ultimatni bs
+///
+/// oukej uz jsem si to vyhledal a dava to smysl my bad ale nikde jsem to nevidel jeste
+///
+///
 
 namespace ProgramovaciUloha
 {
@@ -53,6 +61,7 @@ namespace ProgramovaciUloha
     }
 
     public class ExampleStrategy : IStrategy
+
     {
         int myVariable;
 
@@ -728,9 +737,9 @@ namespace ProgramovaciUloha
             {
                 rx = r.Next(0, map.Size);
                 ry = r.Next(0, map.Size);
-                if(CanIShootHere(rx, ry, map))
+                if (CanIShootHere(rx, ry, map))
                 {
-                    if (loopCount < 0.5f * map.Size * map.Size)
+                    if (loopCount < map.Size * map.Size)
                     {
                         if ((rx % 2 == 0 && ry % 2 == 0) || (rx % 2 == 1 && ry % 2 == 1))
                         {
@@ -988,4 +997,595 @@ namespace ProgramovaciUloha
             }
         }
     }
+
+    public class GeminiStrategy : IStrategy
+    {
+        // Matches GameLogic.cs: Destroyer=3 (2), Submarine=4 (3), Cruiser=5 (3), Battleship=6 (4), Carrier=7 (5)
+        private static readonly int[] ShipLengths = { 2, 3, 3, 4, 5 };
+
+        private bool[] _shipAlive;
+        private int[,] _state;   // 0 = Unknown, 1 = Miss / Confirmed Sunk, 2 = Active Hit
+        private int[,] _scores;
+        private int _size;
+        private int _unresolvedHits;
+        private bool _boardInitialized;
+
+        public void Initialize()
+        {
+            _shipAlive = new bool[ShipLengths.Length];
+            for (int i = 0; i < _shipAlive.Length; i++)
+                _shipAlive[i] = true;
+
+            _unresolvedHits = 0;
+            _boardInitialized = false;
+        }
+
+        public void MakeAMove(Map map)
+        {
+            if (!_boardInitialized || _size != map.Size)
+            {
+                _size = map.Size;
+                _state = new int[_size, _size];
+                _scores = new int[_size, _size];
+                _boardInitialized = true;
+            }
+
+            bool targetMode = _unresolvedHits > 0;
+            ComputeProbabilityGrid(targetMode);
+
+            int bestY = -1;
+            int bestX = -1;
+            int bestScore = -1;
+
+            for (int y = 0; y < _size; y++)
+            {
+                for (int x = 0; x < _size; x++)
+                {
+                    if (_state[y, x] == 0 && _scores[y, x] > bestScore)
+                    {
+                        bestScore = _scores[y, x];
+                        bestY = y;
+                        bestX = x;
+                    }
+                }
+            }
+
+            // Fallback: if Target Mode produced no valid placement, re-score in Hunt Mode
+            if (bestScore <= 0 && targetMode)
+            {
+                ComputeProbabilityGrid(false);
+                bestScore = -1;
+                for (int y = 0; y < _size; y++)
+                {
+                    for (int x = 0; x < _size; x++)
+                    {
+                        if (_state[y, x] == 0 && _scores[y, x] > bestScore)
+                        {
+                            bestScore = _scores[y, x];
+                            bestY = y;
+                            bestX = x;
+                        }
+                    }
+                }
+            }
+
+            // Final safety fallback to guarantee a legal shot
+            if (bestY == -1)
+            {
+                for (int y = 0; y < _size && bestY == -1; y++)
+                {
+                    for (int x = 0; x < _size; x++)
+                    {
+                        if (_state[y, x] == 0)
+                        {
+                            bestY = y;
+                            bestX = x;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            Result result = map.Shoot(bestY, bestX);
+
+            if (result == Result.Miss)
+            {
+                _state[bestY, bestX] = 1;
+            }
+            else if (result == Result.Hit)
+            {
+                _state[bestY, bestX] = 2;
+                _unresolvedHits++;
+            }
+            else
+            {
+                // Sunk a ship: enum values 3..7 map to indices 0..4
+                int shipIndex = (int)result - 3;
+                _shipAlive[shipIndex] = false;
+
+                _state[bestY, bestX] = 2;
+                _unresolvedHits++;
+                _unresolvedHits -= ShipLengths[shipIndex];
+
+                // If no unresolved hits remain, every active hit on the board belongs to a sunk ship
+                if (_unresolvedHits <= 0)
+                {
+                    _unresolvedHits = 0;
+                    for (int y = 0; y < _size; y++)
+                    {
+                        for (int x = 0; x < _size; x++)
+                        {
+                            if (_state[y, x] == 2)
+                                _state[y, x] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void ComputeProbabilityGrid(bool targetMode)
+        {
+            for (int y = 0; y < _size; y++)
+            {
+                for (int x = 0; x < _size; x++)
+                    _scores[y, x] = 0;
+            }
+
+            for (int s = 0; s < ShipLengths.Length; s++)
+            {
+                if (!_shipAlive[s])
+                    continue;
+
+                int len = ShipLengths[s];
+                if (len > _size)
+                    continue;
+
+                // Horizontal placements
+                for (int y = 0; y < _size; y++)
+                {
+                    for (int x = 0; x <= _size - len; x++)
+                    {
+                        int activeHits = 0;
+                        bool valid = true;
+
+                        for (int k = 0; k < len; k++)
+                        {
+                            int cell = _state[y, x + k];
+                            if (cell == 1)
+                            {
+                                valid = false;
+                                break;
+                            }
+                            if (cell == 2)
+                                activeHits++;
+                        }
+
+                        if (!valid || (targetMode && activeHits == 0))
+                            continue;
+
+                        int weight = targetMode ? (activeHits * activeHits) : 1;
+                        for (int k = 0; k < len; k++)
+                        {
+                            if (_state[y, x + k] == 0)
+                                _scores[y, x + k] += weight;
+                        }
+                    }
+                }
+
+                // Vertical placements
+                for (int x = 0; x < _size; x++)
+                {
+                    for (int y = 0; y <= _size - len; y++)
+                    {
+                        int activeHits = 0;
+                        bool valid = true;
+
+                        for (int k = 0; k < len; k++)
+                        {
+                            int cell = _state[y + k, x];
+                            if (cell == 1)
+                            {
+                                valid = false;
+                                break;
+                            }
+                            if (cell == 2)
+                                activeHits++;
+                        }
+
+                        if (!valid || (targetMode && activeHits == 0))
+                            continue;
+
+                        int weight = targetMode ? (activeHits * activeHits) : 1;
+                        for (int k = 0; k < len; k++)
+                        {
+                            if (_state[y + k, x] == 0)
+                                _scores[y + k, x] += weight;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
+    /// <summary>
+    /// Builds many random fleets that agree with everything learned so far, then shoots the square
+    /// that is occupied most often (plus a small bonus for shots whose answer tells us more).
+    /// Uses only what Map.Shoot returns. Works for maps up to 11x11.
+    /// </summary>
+    public class ClaudeStrategy : IStrategy
+    {
+        private const int Ships = 5;
+        // Same order as Map: ship i is reported as Result (i + 3).
+        private static readonly int[] Lengths = { 2, 3, 3, 4, 5 };
+        private const double InfoWeight = 0.1;
+        private const double EnumerateBelow = 5000; // check every fleet once about this few remain
+
+        /// <summary>A set of cells (up to 128), one bit each.</summary>
+        private struct Bits
+        {
+            public ulong Lo, Hi;
+            public void Set(int c) { if (c < 64) Lo |= 1UL << c; else Hi |= 1UL << (c - 64); }
+            public bool Has(int c) { return ((c < 64 ? Lo >> c : Hi >> (c - 64)) & 1UL) != 0; }
+            public bool Empty { get { return (Lo | Hi) == 0; } }
+            public bool Overlaps(Bits o) { return ((Lo & o.Lo) | (Hi & o.Hi)) != 0; }
+            public Bits Or(Bits o) { return new Bits { Lo = Lo | o.Lo, Hi = Hi | o.Hi }; }
+            public Bits Without(Bits o) { return new Bits { Lo = Lo & ~o.Lo, Hi = Hi & ~o.Hi }; }
+        }
+
+        private sealed class Placement
+        {
+            public int Ship;
+            public int[] Cells;
+            public Bits Mask;
+            public double Prior; // how likely Map's generator is to choose this position
+        }
+
+        private readonly int _samples;
+        private readonly bool _useGeneratorBias;
+        private readonly Random _random = new Random(12345);
+
+        // Board tables, rebuilt only if the size changes
+        private int _size;
+        private List<Placement>[] _all;
+        private List<Placement>[] _candidates;
+        private List<Placement>[,] _covering; // [ship, cell]
+
+        // What we know about the current game
+        private Bits _shot, _miss, _hit;
+        private readonly bool[] _sunk = new bool[Ships];
+        private readonly int[] _sinkCell = new int[Ships];
+        private readonly Bits[] _hitsAtSink = new Bits[Ships];
+
+        // Scratch space for one turn
+        private readonly bool[] _used = new bool[Ships];
+        private readonly Placement[] _chosen = new Placement[Ships];
+        private Placement[][] _options;
+        private double[] _occupied;
+        private double[,] _sinks;
+        private double _total;
+        private int _nodes;
+
+        public ClaudeStrategy(int samples = 200, bool useGeneratorBias = true)
+        {
+            _samples = samples;
+            _useGeneratorBias = useGeneratorBias;
+        }
+
+        public void Initialize()
+        {
+            _shot = new Bits();
+            _miss = new Bits();
+            _hit = new Bits();
+            Array.Clear(_sunk, 0, Ships);
+        }
+
+        public void MakeAMove(Map map)
+        {
+            if (map.Size != _size)
+                BuildTables(map);
+
+            int cell = ChooseCell();
+            Result result = map.Shoot(cell / _size, cell % _size);
+
+            _shot.Set(cell);
+            if (result == Result.Miss)
+            {
+                _miss.Set(cell);
+                return;
+            }
+
+            _hit.Set(cell);
+            if (result != Result.Hit)
+            {
+                int ship = (int)result - (int)Result.SinkDestroyer;
+                _sunk[ship] = true;
+                _sinkCell[ship] = cell;
+                _hitsAtSink[ship] = _hit; // the whole ship lies within these squares
+            }
+        }
+
+        private void BuildTables(Map map)
+        {
+            if (map.Size > 11)
+                throw new NotSupportedException("ProbabilityStrategy supports maps up to 11x11.");
+            _size = map.Size;
+            int cells = _size * _size;
+            _all = new List<Placement>[Ships];
+            _candidates = new List<Placement>[Ships];
+            _covering = new List<Placement>[Ships, cells];
+            _occupied = new double[cells];
+            _sinks = new double[cells, Ships];
+            int most = 0;
+
+            for (int s = 0; s < Ships; s++)
+            {
+                _all[s] = new List<Placement>();
+                _candidates[s] = new List<Placement>();
+                for (int c = 0; c < cells; c++)
+                    _covering[s, c] = new List<Placement>();
+
+                int length = Lengths[s];
+                for (int horizontal = 0; horizontal < 2; horizontal++)
+                {
+                    int dy = horizontal == 1 ? 0 : 1, dx = horizontal;
+                    for (int y = 0; y + dy * (length - 1) < _size; y++)
+                    for (int x = 0; x + dx * (length - 1) < _size; x++)
+                    {
+                        var p = new Placement { Ship = s, Cells = new int[length] };
+                        for (int i = 0; i < length; i++)
+                        {
+                            p.Cells[i] = (y + dy * i) * _size + x + dx * i;
+                            p.Mask.Set(p.Cells[i]);
+                        }
+
+                        // Map picks an end square, then one of the directions that fit from it.
+                        p.Prior = _useGeneratorBias
+                            ? 1.0 / Directions(y, x, length) +
+                                1.0 / Directions(y + dy * (length - 1), x + dx * (length - 1), length)
+                            : 1.0;
+                        _all[s].Add(p);
+                    }
+                }
+
+                most += _all[s].Count;
+            }
+
+            _options = new Placement[Ships][];
+            for (int d = 0; d < Ships; d++)
+                _options[d] = new Placement[most];
+        }
+
+        private int Directions(int y, int x, int length)
+        {
+            int reach = length - 1, count = 0;
+            if (y - reach >= 0) count++;
+            if (y + reach < _size) count++;
+            if (x - reach >= 0) count++;
+            if (x + reach < _size) count++;
+            return count;
+        }
+
+        /// <summary>Keeps only the placements that are still possible for each ship.</summary>
+        private void FilterPlacements()
+        {
+            int cells = _size * _size;
+            for (int s = 0; s < Ships; s++)
+            {
+                _candidates[s].Clear();
+                for (int c = 0; c < cells; c++)
+                    _covering[s, c].Clear();
+
+                foreach (Placement p in _all[s])
+                {
+                    bool possible = _sunk[s]
+                        ? p.Mask.Without(_hitsAtSink[s]).Empty && p.Mask.Has(_sinkCell[s])
+                        : !p.Mask.Overlaps(_miss) && !p.Mask.Without(_hit).Empty; // afloat: some square unhit
+                    if (!possible)
+                        continue;
+                    _candidates[s].Add(p);
+                    foreach (int c in p.Cells)
+                        _covering[s, c].Add(p);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lists the legal next placements. Every complete fleet is reached by exactly one path:
+        /// sunk ships first, then whatever covers the first unexplained hit, then the rest.
+        /// </summary>
+        private int ListOptions(Bits occupied, Placement[] result)
+        {
+            int forced = -1, count = 0;
+            for (int s = 0; s < Ships; s++)
+                if (!_used[s] && _sunk[s])
+                {
+                    forced = s;
+                    break;
+                }
+
+            Bits open = _hit.Without(occupied);
+            if (forced < 0 && !open.Empty)
+            {
+                int cell = 0;
+                while (!open.Has(cell))
+                    cell++;
+                for (int s = 0; s < Ships; s++)
+                {
+                    if (_used[s])
+                        continue;
+                    foreach (Placement p in _covering[s, cell])
+                        if (!p.Mask.Overlaps(occupied))
+                            result[count++] = p;
+                }
+            }
+            else
+            {
+                for (int s = 0; forced < 0; s++)
+                    if (!_used[s])
+                        forced = s;
+                foreach (Placement p in _candidates[forced])
+                    if (!p.Mask.Overlaps(occupied))
+                        result[count++] = p;
+            }
+
+            return count;
+        }
+
+        /// <summary>Adds the fleet in _chosen to the statistics.</summary>
+        private void Tally(double weight)
+        {
+            _total += weight;
+            for (int s = 0; s < Ships; s++)
+            {
+                if (_sunk[s])
+                    continue;
+                int unhit = 0, last = 0;
+                foreach (int c in _chosen[s].Cells)
+                    if (!_hit.Has(c))
+                    {
+                        _occupied[c] += weight;
+                        unhit++;
+                        last = c;
+                    }
+
+                if (unhit == 1)
+                    _sinks[last, s] += weight;
+            }
+        }
+
+        private void ClearTally()
+        {
+            _total = 0;
+            Array.Clear(_occupied, 0, _occupied.Length);
+            Array.Clear(_sinks, 0, _sinks.Length);
+        }
+
+        /// <summary>One random fleet. Returns how many fleets it stands for (0 = dead end).</summary>
+        private double Sample()
+        {
+            var occupied = new Bits();
+            double fleets = 1, prior = 1;
+            Array.Clear(_used, 0, Ships);
+            for (int depth = 0; depth < Ships; depth++)
+            {
+                int count = ListOptions(occupied, _options[0]);
+                if (count == 0)
+                    return 0;
+                Placement p = _options[0][_random.Next(count)];
+                _used[p.Ship] = true;
+                _chosen[p.Ship] = p;
+                occupied = occupied.Or(p.Mask);
+                fleets *= count;
+                prior *= p.Prior;
+            }
+
+            if (!_hit.Without(occupied).Empty)
+                return 0;
+            Tally(fleets * prior);
+            return fleets;
+        }
+
+        /// <summary>Goes through every possible fleet. Returns false if it runs out of budget.</summary>
+        private bool Enumerate(int depth, Bits occupied, double prior, int budget)
+        {
+            if (depth == Ships)
+            {
+                if (_hit.Without(occupied).Empty)
+                    Tally(prior);
+                return true;
+            }
+
+            if (++_nodes > budget)
+                return false;
+            int count = ListOptions(occupied, _options[depth]);
+            for (int i = 0; i < count; i++)
+            {
+                Placement p = _options[depth][i];
+                _used[p.Ship] = true;
+                _chosen[p.Ship] = p;
+                bool complete = Enumerate(depth + 1, occupied.Or(p.Mask), prior * p.Prior, budget);
+                _used[p.Ship] = false;
+                if (!complete)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private void EnumerateAll(int budget, out bool complete)
+        {
+            ClearTally();
+            Array.Clear(_used, 0, Ships);
+            _nodes = 0;
+            complete = Enumerate(0, new Bits(), 1, budget);
+        }
+
+        private void Estimate()
+        {
+            ClearTally();
+            double fleets = 0;
+            for (int i = 0; i < _samples; i++)
+                fleets += Sample();
+
+            if (fleets / _samples >= EnumerateBelow)
+                return;
+
+            bool complete;
+            EnumerateAll(100000, out complete);
+            if (complete)
+                return;
+
+            // Over budget: sample again, or search without a limit if sampling finds nothing.
+            ClearTally();
+            for (int i = 0; i < _samples; i++)
+                Sample();
+            if (_total == 0)
+                EnumerateAll(int.MaxValue, out complete);
+        }
+
+        private int ChooseCell()
+        {
+            FilterPlacements();
+            Estimate();
+
+            int best = -1;
+            double bestScore = double.NegativeInfinity;
+            for (int c = 0; c < _size * _size; c++)
+            {
+                if (_shot.Has(c))
+                    continue;
+
+                double score = 0;
+                if (_total > 0)
+                {
+                    double hitChance = _occupied[c] / _total, plainHit = hitChance, information = 0;
+                    for (int s = 0; s < Ships; s++)
+                    {
+                        double sinkChance = _sinks[c, s] / _total;
+                        information += Entropy(sinkChance);
+                        plainHit -= sinkChance;
+                    }
+
+                    information += Entropy(1 - hitChance) + Entropy(plainHit);
+                    score = hitChance + InfoWeight * information;
+                }
+
+                score += _random.NextDouble() * 1e-6; // break ties
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = c;
+                }
+            }
+
+            return best;
+        }
+
+        private static double Entropy(double p)
+        {
+            return p > 1e-12 ? -p * Math.Log(p, 2) : 0;
+        }
+    }
+
 }

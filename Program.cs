@@ -12,18 +12,20 @@ namespace ProgramovaciUloha
             //remove the comments below to test your strategies.
             IStrategy[] strategies =
             {
-                //new ExampleStrategy(), // 0 bodů
+                new ExampleStrategy(), // 0 bodů
                 new RandomStrategy(),                    // 3 body
                 new NoDuplicateRandomStrategy(),         // 4 body
                 new LinearStrategy(),                    // 4 body
                 new NoDuplicateRandomHuntingStrategy(),  // 5 body
-                new DitheredStrategy(),           // 4 body
-                new CustomStrategy()                     // 1 až 3 bonusové body podle náročnosti na implementaci a úspěšnosti na počet tahů
+                new DitheredStrategy(),                  // 4 body
+                new CustomStrategy(),                    // 1 až 3 bonusové body podle náročnosti na implementaci a úspěšnosti na počet tahů
+                new ClaudeStrategy(),
+                new GeminiStrategy()
             };
             float[] strategyResults = new float[strategies.Length];
-            int gameCount = 1000;
-            int mapSize = 20;
-            int howManyBeforeAfterGamesToOutput = 2; //the program will output the BEFORE/AFTER state of the map for each strategy
+            int gameCount = 100;
+            int mapSize = 10;
+            int howManyBeforeAfterGamesToOutput = 1; //the program will output the BEFORE/AFTER state of the map for each strategy
             //change this variable to see more or less of the games
 
             for (int i = 0; i < strategies.Length; i++)
