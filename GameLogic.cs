@@ -346,9 +346,9 @@ namespace ProgramovaciUloha
             if (!_ready)
                 throw new Exception("You are trying to shoot twice in the same round!");
 
-            ShotCounter++;  
+            ShotCounter++;
 
-            if (ShotCounter > Size * Size)
+            if (ShotCounter > Size * Size * 30)
                 throw new Exception("You have tried way too many times.");
             _ready = false;
 
