@@ -16,13 +16,13 @@ namespace ProgramovaciUloha
                 //new RandomStrategy(),                    // 3 body
                 //new NoDuplicateRandomStrategy(),         // 4 body
                 //new LinearStrategy(),                    // 4 body
-                //new NoDuplicateRandomHuntingStrategy(),  // 5 body
-                new DitheredStrategy(),           // 4 body
+                new NoDuplicateRandomHuntingStrategy(),  // 5 body
+                //new DitheredStrategy(),           // 4 body
                 // new CustomStrategy()                     // 1 až 3 bonusové body podle náročnosti na implementaci a úspěšnosti na počet tahů
             };
             float[] strategyResults = new float[strategies.Length];
             int gameCount = 100;
-            int mapSize = 13;
+            int mapSize = 20;
             int howManyBeforeAfterGamesToOutput = 2; //the program will output the BEFORE/AFTER state of the map for each strategy
             //change this variable to see more or less of the games
 

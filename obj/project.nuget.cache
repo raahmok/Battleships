@@ -1,8 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "C2jA1XlBiAE=",
+  "dgSpecHash": "KIT0ssy4dx0=",
   "success": true,
-  "projectFilePath": "/home/honzik/Documents/ProgramovaciUloha/battleships/battleships.csproj",
-  "expectedPackageFiles": [],
+  "projectFilePath": "/home/honzik/Documents/Programovanicko/Battleships/battleships.csproj",
+  "expectedPackageFiles": [
+    "/home/honzik/.nuget/packages/microsoft.aspnetcore.app.ref/10.0.14/microsoft.aspnetcore.app.ref.10.0.14.nupkg.sha512"
+  ],
   "logs": []
 }

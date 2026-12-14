@@ -18,6 +18,7 @@
 ///
 ///
 ///
+
 namespace ProgramovaciUloha
 {
     public interface IStrategy
@@ -208,13 +209,16 @@ namespace ProgramovaciUloha
         int[,] adjTiles  = {{67,67}, {0, -1}, {0, 1}, {1, 0}, {-1, 0}};
         ////////                        UP     DOWN    RIGHT    LEFT
         Random r;
-        bool searching;  /// 0 = seeking //1 = hunting
-        Pos lastHit;
-        Pos originalHit;
+        bool searching;  //rika jestli zrovna nahodne strilim nebo jestli mam target na ktery strilet
+        bool reverse;  //promena ktera rika jestli uz jsem jednou otocil smer, brani zacykleni
+        Pos lastHit;   //pozice posledni uspesne strely
+        Pos originalHit;   //pozice pocatecni uspesne strely
+
         public void Initialize()
         {
             r = new Random();
             searching = true;
+            reverse = false;
             lastHit = new Pos(0,0);
             originalHit = new Pos(0,0);
             currentDirection = 0;
@@ -223,11 +227,11 @@ namespace ProgramovaciUloha
         public void MakeAMove(Map map)
         {
             //if i dont know where is a ship shoot randomly
-            if(searching)
+            if (searching)
             {
                 RandomHunt(map);
             }
-            else if(currentDirection == 0)  //now i know the starting point but dont know where to shoot
+            else if (currentDirection == 0)  //now i know the starting point but dont know where to shoot
             {
                 getDirection(map);
             }
@@ -236,7 +240,13 @@ namespace ProgramovaciUloha
                 SeekAndDestroy(map);
             }
 
+            if(67==69)
+            {
+                SeekAndDestroy2(map);
+            }
+
             Console.WriteLine("searching: " + searching);
+            Console.WriteLine("reverse: " + reverse);
             Console.WriteLine("current direction: " + currentDirection);
             Console.WriteLine("move number: " + map.ShotCounter);
             Console.WriteLine(map);
@@ -246,23 +256,23 @@ namespace ProgramovaciUloha
 
         private void RandomHunt(Map map)
         {
-
             int rx;
             int ry;
             //dokud nenajdes volny misto hledej kam strilet
             do
             {
-                rx = r.Next(0,10);
-                ry = r.Next(0,10);
+                rx = r.Next(0,map.Size);
+                ry = r.Next(0,map.Size);
             } while(!CanIShootHere(rx, ry, map));
 
-                Result resultOfShot = map.Shoot(ry, rx);
+            Result resultOfShot = map.Shoot(ry, rx);
             //strilim dokud lod nepotopim jelikoz uz neni kam minout lod musi byt dycky potopena
+            //
+
             if(resultOfShot == Result.Hit)
             {
                 // i uz vim kam mam strilet takze nehledej ale eliminuj
                 searching = false;
-
                 // save the shot position
                 originalHit.X = rx;
                 originalHit.Y = ry;
@@ -291,53 +301,69 @@ namespace ProgramovaciUloha
             int x;
             int y;
 
-
             //checkni vsechny directions kdyz najdes neco volneho tak strilej
-
             do
             {
                 adjCycle++;
-                if(adjCycle > 4)
+                Console.WriteLine("adjacent cycle: " + adjCycle);
+                if (adjCycle > 4)
                 {
                     searching = true;
-                    currentDirection = 0;
+                    RandomHunt(map);
                     return;
                 }
                 x = originalHit.X + adjTiles[adjCycle, 0];
                 y = originalHit.Y + adjTiles[adjCycle, 1];
             }
-            while(!CanIShootHere(x, y, map));
+            while (!CanIShootHere(x, y, map));
 
             Console.WriteLine("kam chci strilet: " + x + ' ' + y);
-            Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
 
             // shoot and if i hit then note the direction and continue
             // if i dont hit nothing happens and i keep shooting around
 
             Result resultOfShot = map.Shoot(y, x);
 
-            if(resultOfShot == Result.Hit)
+            if (resultOfShot == Result.Hit)
             {
                 currentDirection = adjCycle;
-                Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
-                Console.WriteLine("kam chci strilet: " + x + ' ' + y);
-                //lastHit.X = x;
-                //lastHit.Y = y;
-                Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
+                lastHit.X = x;
+                lastHit.Y = y;
                 searching = false;
                 Console.WriteLine("#### HIT ####");
             }
-            else if((int)resultOfShot > 1)
+            else if ((int)resultOfShot > 1)
             {
                 // potopil jsem lod takze skibidi a muzu pokracovat v hledani
                 searching = true;
-                currentDirection = 0;
                 Console.WriteLine("#### SUNK ####");
             }
 
             Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
         }
-    
+
+
+        private void SeekAndDestroy2(Map map)
+        {
+//             //podle posledniho hitu zjisti kam strilet
+//             // pokud se netrefis nastav reverse
+//             // pokud je tam obsazeno zkus to znovu na opacne strane
+//             //
+//             Console.WriteLine("seek and destroy");
+//             Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
+//             Console.WriteLine("Lasthit: " + lastHit.X + ' ' + lastHit.Y);
+//             Console.WriteLine("where i want to shoot: " + x + ' ' + y);
+//
+//             Result resultOfShot;
+//
+//             int x = lastHit.X + adjTiles[currentDirection, 0];
+//             int y = lastHit.Y + adjTiles[currentDirection, 1];
+//
+//             if(CanIShootHere(x, y, map))
+//             {
+//
+//             }
+        }
 
         private void SeekAndDestroy(Map map)
         {
@@ -360,113 +386,149 @@ namespace ProgramovaciUloha
 
             Result resultOfShot;
 
+            //////////
+
             //pokud je v danem smeru kam strilet tak strilej
 
-            if(CanIShootHere(x, y, map))
+            if (CanIShootHere(x, y, map))
             {
                 Console.WriteLine("jo kamo muzes vystrelit na " + x + ' ' + y);
                 //vystrelim a pokud jsem trefil tak zapis posledni trefu a nic nedelej
                 resultOfShot = map.Shoot(y, x);
-                if(resultOfShot == Result.Hit)
+                if (resultOfShot == Result.Hit)
                 {
                     lastHit.X = x;
                     lastHit.Y = y;
                     Console.WriteLine("#### HIT ####");
                 }
-                else if(resultOfShot == Result.Miss)
+                else if (resultOfShot == Result.Miss)
                 {
-                    //lod neni potopena ale pokracuje na druhe strane takze obratit smer a strilet na druhou stranu
-                    lastHit.X = originalHit.X;
-                    lastHit.Y = originalHit.Y;
-                    // currentDirection = currentDirection == (int)Direction.Up ? (int)Direction.Down : (int)Direction.Up;
-                    // currentDirection = currentDirection== (int)Direction.Left ? (int)Direction.Right : (int)Direction.Left;
-                    switch(currentDirection)
+                    if (reverse)
                     {
-                    case (int) Direction.Up:
-                        currentDirection = (int)Direction.Down;
-                        break;
-                    case (int) Direction.Down:
-                        currentDirection = (int)Direction.Up;
-                        break;
-                    case (int) Direction.Left:
-                        currentDirection = (int)Direction.Right;
-                        break;
-                    case (int) Direction.Right:
-                        currentDirection = (int)Direction.Left;
-                        break;
+                        searching = true;
+                        reverse = false;
                     }
-                    Console.WriteLine("haha debil netrefil se");
+                    else
+                    {
+                        reverseDirection();
+                        Console.WriteLine("haha debil netrefil se");
+                    }
                 }
-                else if((int)resultOfShot > 1)
+                else if ((int)resultOfShot > 1)
                 {
                     // potopil jsem lod takze skibidi a muzu pokracovat v hledani
                     searching = true;
-                    currentDirection = 0;
+                    reverse = false;
                     Console.WriteLine("#### SUNK ####");
                 }
-
                 return;
             }
 
+            // if (reverse)
+            // {
+            //     Console.WriteLine("uz jsi se jednou otocil a nemuzes strilet dal tak se na to vyser a hledej dal");
+            //     searching = true;
+            //     reverse = false;
+            //     //RandomHunt(map);  //pravdepodobne v nejakem kole nevystrelim
+            // }
+
             Console.WriteLine("nemuzes pokracovat ve smeru tak to votoc a strilej dal");
-
-            lastHit.X = originalHit.X;
-            lastHit.Y = originalHit.Y;
-
-            switch(currentDirection)
-            {
-            case (int) Direction.Up:
-                currentDirection = (int)Direction.Down;
-                break;
-            case (int) Direction.Down:
-                currentDirection = (int)Direction.Up;
-                break;
-            case (int) Direction.Left:
-                currentDirection = (int)Direction.Right;
-                break;
-            case (int) Direction.Right:
-                currentDirection = (int)Direction.Left;
-                break;
-            }
+            reverseDirection();
+            // Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
+            // Console.WriteLine("Lasthit: " + lastHit.X + ' ' + lastHit.Y);
             // i tried it at home and now my home is on fire
             // currentDirection = currentDirection == (int)Direction.Up ? (int)Direction.Down : (int)Direction.Up;
             // currentDirection = currentDirection == (int)Direction.Left ? (int)Direction.Right : (int)Direction.Left;
 
+
             x = lastHit.X + adjTiles[currentDirection, 0];
             y = lastHit.Y + adjTiles[currentDirection, 1];
 
-            resultOfShot = map.Shoot(y, x);
-            //strilim dokud lod nepotopim jelikoz uz neni kam minout lod musi byt dycky potopena
-            if(resultOfShot == Result.Hit)
+            if (CanIShootHere(x, y, map))
             {
-                lastHit.X = x;
-                lastHit.Y = y;
-                Console.WriteLine("#### HIT ####");
-
+                Console.WriteLine("jo kamo muzes vystrelit na " + x + ' ' + y);
+                resultOfShot = map.Shoot(y, x);
+                //strilim dokud lod nepotopim jelikoz uz neni kam minout lod musi byt dycky potopena
+                if (resultOfShot == Result.Hit)
+                {
+                    lastHit.X = x;
+                    lastHit.Y = y;
+                    Console.WriteLine("#### HIT ####");
+                }
+                else if (resultOfShot == Result.Miss)
+                {
+                    if (reverse)
+                    {
+                        Console.WriteLine("netrefil ses ale uz se nemuzes otocit");
+                        searching = true;
+                        reverse = false;
+                    }
+                    else
+                    {
+                        reverseDirection();
+                        Console.WriteLine("haha debil netrefil se");
+                    }
+                }
+                else if ((int)resultOfShot > 1)
+                {
+                    // potopil jsem lod takze skibidi a muzu pokracovat v hledani
+                    searching = true;
+                    reverse = false;
+                    Console.WriteLine("#### SUNK ####");
+                }
             }
-            else if((int)resultOfShot > 1)
+            else
             {
-                // potopil jsem lod takze skibidi a muzu pokracovat v hledani
                 searching = true;
-                currentDirection = 0;
-                Console.WriteLine("#### SUNK ####");
+                RandomHunt(map);
             }
-
-            /// pokud neni nasledujici misto tak nastavim last shot na origin a obratim smer
-
-
-            Console.WriteLine("Originalhit: " + originalHit.X + ' ' + originalHit.Y);
-
         }
 
         private bool CanIShootHere(int rx, int ry, Map map)
         {
-            if(!map.WithinBounds(ry, rx))
+            if (!map.WithinBounds(ry, rx))
                 return false;
-            if (map.Look(ry, rx) == Tile.Unknown)
-                return true;
+            if (map.Look(ry, rx) != Tile.Unknown)
+                return false;
             else
-                return false;
+                return true;
+        }
+//
+//         private Result ShootWithCheck(int x, int y, Map map)
+//         {
+//             Result r = map.Shoot(y, x);
+//
+//             if (r == Result.Hit)
+//             {
+//
+//             }
+//         }
+
+
+        private void reverseDirection()
+        {
+            Console.WriteLine("reverse direction");
+            //lod neni potopena ale pokracuje na druhe strane takze obratit smer a strilet na druhou stranu
+            lastHit.X = originalHit.X;
+            lastHit.Y = originalHit.Y;
+            reverse = true;
+            // currentDirection = currentDirection == (int)Direction.Up ? (int)Direction.Down : (int)Direction.Up;
+            // currentDirection = currentDirection== (int)Direction.Left ? (int)Direction.Right : (int)Direction.Left;
+            switch (currentDirection)
+            {
+                case (int)Direction.Up:
+                    currentDirection = (int)Direction.Down;
+                    break;
+                case (int)Direction.Down:
+                    currentDirection = (int)Direction.Up;
+                    break;
+                case (int)Direction.Left:
+                    currentDirection = (int)Direction.Right;
+                    break;
+                case (int)Direction.Right:
+                    currentDirection = (int)Direction.Left;
+                    break;
+            }
         }
 
 
@@ -503,7 +565,7 @@ namespace ProgramovaciUloha
                 paritySearch(map);
             else
                 stackHunt(map);
-            
+
 
             Console.WriteLine("searching: " + searching);
             Console.WriteLine(map);
@@ -511,7 +573,7 @@ namespace ProgramovaciUloha
         }
 
         private void paritySearch(Map map)
-        {   
+        {
             Result resultOfShot = Shoot(pSearch.X, pSearch.Y, map);
             Pos hitPos = new Pos();
 
@@ -520,7 +582,7 @@ namespace ProgramovaciUloha
                 hitStack.Add(pSearch);
             }
 
-            if(pSearch.X < map.Size-2) 
+            if(pSearch.X < map.Size-2)
             {
                 pSearch.X += 2;
             }
@@ -556,7 +618,7 @@ namespace ProgramovaciUloha
                 int yy = hitStack[huntIndex].Y + adjTiles[i,1];
                 if(CanIShootHere(xx, yy, map))
                 {
-                    Console.WriteLine("jo kamo muzes vystrelit na " + xx + ' ' + yy);   
+                    Console.WriteLine("jo kamo muzes vystrelit na " + xx + ' ' + yy);
                     if(Shoot(xx, yy, map) == Result.Hit)
                     {
                         Console.WriteLine("husty trefil ses mega popici");
@@ -572,12 +634,12 @@ namespace ProgramovaciUloha
             huntIndex++;
             stackHunt(map);
         }
-        
+
         private bool CanIShootHere(int x, int y, Map map)
         {
             if (map.Look(y, x) == Tile.Unknown && map.WithinBounds(y, x))
             {
-                Console.WriteLine("jo kamo muzes vystrelit na " + x + ' ' + y); 
+                Console.WriteLine("jo kamo muzes vystrelit na " + x + ' ' + y);
                 return true;
             }
             else
